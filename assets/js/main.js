@@ -11,18 +11,27 @@
   const yr = $('#yr'); if (yr) yr.textContent = new Date().getFullYear();
 
   // scroll progress, nav shadow, mobile bar
+  // Layout values are measured once (and on resize), never inside the scroll frame,
+  // so scrolling doesn't force the browser to recalculate layout every frame.
   const bar = $('.progress'), nav = $('.nav'), mbar = $('.mbar'), hero = $('.hero');
-  let ticking = false;
-  const onScroll = () => {
+  let maxScroll = 1, heroH = 600, ticking = false, lastNav = null, lastBar = null;
+  const measure = () => {
     const h = document.documentElement;
-    const p = h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight);
-    bar.style.transform = `scaleX(${p})`;
-    nav.classList.toggle('scrolled', h.scrollTop > 8);
-    if (mbar) mbar.classList.toggle('show', h.scrollTop > hero.offsetHeight * 0.6);
+    maxScroll = Math.max(1, h.scrollHeight - h.clientHeight);
+    heroH = hero ? hero.offsetHeight : 600;
+  };
+  const onScroll = () => {
+    const y = window.scrollY;
+    bar.style.transform = `scaleX(${Math.min(1, y / maxScroll)})`;
+    const n = y > 8; if (n !== lastNav) { nav.classList.toggle('scrolled', n); lastNav = n; }
+    const m = y > heroH * 0.6; if (mbar && m !== lastBar) { mbar.classList.toggle('show', m); lastBar = m; }
     ticking = false;
   };
   addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } }, { passive: true });
-  onScroll();
+  let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { measure(); onScroll(); }, 150); });
+  addEventListener('load', () => { measure(); onScroll(); });
+  if ('ResizeObserver' in window) new ResizeObserver(() => measure()).observe(document.body);
+  measure(); onScroll();
 
   // counters
   const fmt = (v, el) => {
@@ -33,12 +42,18 @@
   const runCount = el => {
     if (el.dataset.done) return; el.dataset.done = 1;
     const to = parseFloat(el.dataset.to);
-    if (reduce) { el.textContent = fmt(to, el); return; }
-    const dur = 1500, t0 = performance.now();
+    const final = fmt(to, el);
+    if (reduce) { el.textContent = final; return; }
+    // reserve the final width so the label beside the number never shifts while counting
+    el.textContent = final;
+    el.style.minWidth = el.getBoundingClientRect().width + 'px';
+    const dur = 1400, t0 = performance.now();
+    let last = '';
     const step = t => {
       const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
-      el.textContent = fmt(to * e, el);
-      if (k < 1) requestAnimationFrame(step); else el.textContent = fmt(to, el);
+      const txt = k < 1 ? fmt(to * e, el) : final;
+      if (txt !== last) { el.textContent = txt; last = txt; }
+      if (k < 1) requestAnimationFrame(step);
     };
     el.textContent = fmt(0, el);
     requestAnimationFrame(step);
@@ -50,16 +65,15 @@
       entries.forEach(en => {
         if (!en.isIntersecting) return;
         en.target.classList.add('in');
-        $$('.count', en.target).forEach(runCount);
         if (en.target.classList.contains('count')) runCount(en.target);
         io.unobserve(en.target);
       });
-    }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
-    $$('.reveal, .stagger, .venn').forEach(el => io.observe(el));
+    }, { threshold: 0, rootMargin: '0px 0px -8% 0px' });
+    $$('.reveal, .stagger, .venn, .jfunnel').forEach(el => io.observe(el));
     // counters not inside a reveal/stagger block
-    $$('.count').forEach(c => { if (!c.closest('.reveal, .stagger')) io.observe(c); });
+    $$('.count').forEach(c => io.observe(c));
   } else {
-    $$('.reveal, .stagger').forEach(el => el.classList.add('in'));
+    $$('.reveal, .stagger, .jfunnel').forEach(el => el.classList.add('in'));
   }
 
   // tabs
